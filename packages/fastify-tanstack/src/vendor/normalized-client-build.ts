@@ -1,0 +1,167 @@
+// Vendored from @tanstack/start-plugin-core@1.173.1 (MIT, Copyright (c) 2021-present Tanner Linsley).
+// Source: https://github.com/TanStack/router/blob/b8fbe03407df72f2c951a40b66255a47ff70635a/packages/start-plugin-core/src/vite/start-manifest-plugin/normalized-client-build.ts
+// See ./LICENSE and ./README.md.
+
+import { getCssAssetSource } from './inline-css.ts'
+import type { Rollup } from 'vite'
+import type { NormalizedClientBuild, NormalizedClientChunk } from './types.ts'
+
+// Local mod: inlined from @tanstack/router-plugin/src/core/constants.ts
+const tsrSplit = 'tsr-split'
+// Local mod: inlined from @tanstack/start-plugin-core/src/hydration-constants.ts
+const tssHydrate = 'tss-hydrate'
+
+export function normalizeViteClientChunk(
+  chunk: Rollup.OutputChunk,
+): NormalizedClientChunk {
+  return {
+    fileName: chunk.fileName,
+    isEntry: chunk.isEntry,
+    imports: chunk.imports,
+    dynamicImports: chunk.dynamicImports,
+    css: Array.from(chunk.viteMetadata?.importedCss ?? []),
+    routeFilePaths: getRouteFilePathsFromModuleIds(chunk.moduleIds),
+    hydrationIds: getHydrationIdsFromModuleIds(chunk.moduleIds),
+  }
+}
+
+export function normalizeViteClientChunks(
+  clientBundle: Rollup.OutputBundle,
+): ReadonlyMap<string, NormalizedClientChunk> {
+  const chunksByFileName = new Map<string, NormalizedClientChunk>()
+
+  for (const fileName in clientBundle) {
+    const bundleEntry = clientBundle[fileName]!
+    if (bundleEntry.type !== 'chunk') {
+      continue
+    }
+
+    const normalizedChunk = normalizeViteClientChunk(bundleEntry)
+    chunksByFileName.set(normalizedChunk.fileName, normalizedChunk)
+  }
+
+  return chunksByFileName
+}
+
+export function normalizeViteClientBuild(
+  clientBundle: Rollup.OutputBundle,
+  inlineCssEnabled = false,
+): NormalizedClientBuild {
+  let entryChunkFileName: string | undefined
+  const chunksByFileName = normalizeViteClientChunks(clientBundle)
+  let cssContentByFileName: Map<string, string> | undefined
+
+  for (const chunk of chunksByFileName.values()) {
+    if (chunk.isEntry) {
+      if (entryChunkFileName) {
+        throw new Error(
+          `multiple entries detected: ${entryChunkFileName} ${chunk.fileName}`,
+        )
+      }
+      entryChunkFileName = chunk.fileName
+    }
+  }
+
+  if (inlineCssEnabled) {
+    cssContentByFileName = new Map()
+    for (const fileName in clientBundle) {
+      if (!fileName.endsWith('.css')) {
+        continue
+      }
+
+      const bundleEntry = clientBundle[fileName]!
+      if (bundleEntry.type !== 'asset') {
+        continue
+      }
+
+      const css = getCssAssetSource(bundleEntry.source)
+      if (css !== undefined) {
+        cssContentByFileName.set(fileName, css)
+      }
+    }
+  }
+
+  if (!entryChunkFileName) {
+    throw new Error('No entry file found')
+  }
+
+  return {
+    entryChunkFileName,
+    chunksByFileName,
+    cssContentByFileName,
+  }
+}
+
+export function getRouteFilePathsFromModuleIds(moduleIds: Array<string>) {
+  let routeFilePaths: Array<string> | undefined
+  let seenRouteFilePaths: Set<string> | undefined
+
+  for (const moduleId of moduleIds) {
+    const queryIndex = moduleId.indexOf('?')
+
+    if (queryIndex < 0) {
+      continue
+    }
+
+    const query = moduleId.slice(queryIndex + 1)
+
+    if (!query.includes(tsrSplit)) {
+      continue
+    }
+
+    if (!new URLSearchParams(query).has(tsrSplit)) {
+      continue
+    }
+
+    const routeFilePath = moduleId.slice(0, queryIndex)
+
+    if (seenRouteFilePaths?.has(routeFilePath)) {
+      continue
+    }
+
+    if (routeFilePaths === undefined || seenRouteFilePaths === undefined) {
+      routeFilePaths = []
+      seenRouteFilePaths = new Set<string>()
+    }
+
+    routeFilePaths.push(routeFilePath)
+    seenRouteFilePaths.add(routeFilePath)
+  }
+
+  return routeFilePaths ?? []
+}
+
+export function getHydrationIdsFromModuleIds(moduleIds: Array<string>) {
+  let hydrationIds: Array<string> | undefined
+  let seen: Set<string> | undefined
+
+  for (const moduleId of moduleIds) {
+    const queryIndex = moduleId.indexOf('?')
+
+    if (queryIndex < 0) {
+      continue
+    }
+
+    const query = moduleId.slice(queryIndex + 1)
+
+    if (!query.includes(tssHydrate)) {
+      continue
+    }
+
+    const hydrationId = new URLSearchParams(query).get(tssHydrate)
+
+    if (!hydrationId || seen?.has(hydrationId)) {
+      continue
+    }
+
+    if (hydrationIds === undefined || seen === undefined) {
+      hydrationIds = []
+      seen = new Set<string>()
+    }
+
+    hydrationIds.push(hydrationId)
+    seen.add(hydrationId)
+  }
+
+  return hydrationIds ?? []
+}
