@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "jsx": "react-jsx",
+    "lib": ["ES2020", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "noImplicitAny": true,
+    "paths": {
+      "$app/*": ["./*"]
+    },
+    "skipLibCheck": true,
+    "target": "esnext",
+    "types": ["vite/client"]
+  },
+  "include": ["./**/*"]
+}
